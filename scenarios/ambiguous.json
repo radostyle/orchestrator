@@ -1,0 +1,7 @@
+{
+  "scenario": "ambiguous",
+  "input": {
+    "goal": "Make links safer and more reliable.",
+    "ambiguous": true
+  }
+}

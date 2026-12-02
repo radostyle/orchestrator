@@ -1,0 +1,7 @@
+{
+  "scenario": "greenfield",
+  "approvals": ["requirement"],
+  "input": {
+    "goal": "Build a URL shortener with create, redirect, and click stats."
+  }
+}

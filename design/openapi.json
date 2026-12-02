@@ -1,0 +1,238 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Orchestrator",
+    "version": "0.1.0",
+    "description": "JSON API for the governed SDLC orchestrator. HTML pages are not part of this spec. Approve and revise return immediately. The engine finishes release or the replan in the background."
+  },
+  "paths": {
+    "/api/runs": {
+      "get": {
+        "summary": "List runs",
+        "responses": {
+          "200": {
+            "description": "Run list and success rate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["runs", "reliability"],
+                  "properties": {
+                    "runs": {"type": "array", "items": {"$ref": "#/components/schemas/RunSummary"}},
+                    "reliability": {"$ref": "#/components/schemas/Reliability"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Start a scenario",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/StartRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"$ref": "#/components/responses/Snapshot"},
+          "400": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/runs/{id}": {
+      "get": {
+        "summary": "Read one run",
+        "parameters": [{"$ref": "#/components/parameters/RunId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Snapshot"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/runs/{id}/audit": {
+      "get": {
+        "summary": "Read the audit trail",
+        "parameters": [{"$ref": "#/components/parameters/RunId"}],
+        "responses": {
+          "200": {
+            "description": "Stages, decisions, gates, approvals, and metrics",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Audit"}
+              }
+            }
+          },
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/runs/{id}/approve": {
+      "post": {
+        "summary": "Record a human decision",
+        "description": "Returns the snapshot immediately. If resume is true and the decision is not a rejection, release continues in the background.",
+        "parameters": [{"$ref": "#/components/parameters/RunId"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ApproveRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"$ref": "#/components/responses/Snapshot"},
+          "400": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/runs/{id}/revise": {
+      "post": {
+        "summary": "Replace a stage artifact and replan its dependents",
+        "description": "Returns the snapshot immediately. Dependents rerun in the background.",
+        "parameters": [{"$ref": "#/components/parameters/RunId"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ReviseRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"$ref": "#/components/responses/Snapshot"},
+          "400": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/runs/{id}/resume": {
+      "post": {
+        "summary": "Resume a blocked run",
+        "parameters": [{"$ref": "#/components/parameters/RunId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Snapshot"},
+          "400": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/runs/{id}/stop": {
+      "post": {
+        "summary": "Safe-stop a run",
+        "parameters": [{"$ref": "#/components/parameters/RunId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Snapshot"},
+          "400": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "RunId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {"type": "integer"}
+      }
+    },
+    "responses": {
+      "Snapshot": {
+        "description": "Current run snapshot",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/Snapshot"}
+          }
+        }
+      },
+      "Error": {
+        "description": "Request rejected",
+        "content": {
+          "application/json": {
+            "schema": {"$ref": "#/components/schemas/Error"}
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {"error": {"type": "string"}}
+      },
+      "StartRequest": {
+        "type": "object",
+        "required": ["scenario"],
+        "properties": {
+          "scenario": {"type": "string", "enum": ["greenfield", "brownfield", "ambiguous"]}
+        }
+      },
+      "ApproveRequest": {
+        "type": "object",
+        "required": ["purpose"],
+        "properties": {
+          "purpose": {"type": "string", "enum": ["resolve_ambiguity", "release", "schema_change"]},
+          "by": {"type": "string"},
+          "comment": {"type": "string"},
+          "reject": {"type": "boolean"},
+          "resume": {"type": "boolean"}
+        }
+      },
+      "ReviseRequest": {
+        "type": "object",
+        "required": ["node", "body"],
+        "properties": {
+          "node": {"type": "string"},
+          "by": {"type": "string"},
+          "body": {"type": "object", "additionalProperties": true}
+        }
+      },
+      "Reliability": {
+        "type": "object",
+        "properties": {
+          "finished": {"type": "integer"},
+          "succeeded": {"type": "integer"},
+          "success_rate": {"type": "number", "nullable": true}
+        }
+      },
+      "RunSummary": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "scenario": {"type": "string"},
+          "status": {"type": "string"},
+          "goal": {"type": "string"},
+          "headline": {"type": "string"},
+          "here": {"type": "string"}
+        }
+      },
+      "Snapshot": {
+        "type": "object",
+        "properties": {
+          "run": {"type": "object", "additionalProperties": true},
+          "nodes": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "approvals": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "events": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "metrics": {"type": "object", "nullable": true, "additionalProperties": true},
+          "explain": {"type": "object", "additionalProperties": true}
+        }
+      },
+      "Audit": {
+        "type": "object",
+        "properties": {
+          "run": {"type": "object", "additionalProperties": true},
+          "metrics": {"type": "object", "additionalProperties": true},
+          "approvals": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "stages": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "events": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orchestrator</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3efe6;
+      --ink: #1c1915;
+      --muted: #6f675e;
+      --line: #ddd4c6;
+      --card: #fffdf8;
+      --accent: #1f4e46;
+      --here: #9a5b00;
+      --pending: #8a8176;
+      --running: #1d4e89;
+      --succeeded: #1f7a4d;
+      --failed: #a33b32;
+      --blocked: #9a5b00;
+      --stopped: #6b6258;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+      font: 16px/1.45 "Avenir Next", "Segoe UI", sans-serif;
+    }
+    header, main, aside { padding: 20px 24px; }
+    header {
+      border-bottom: 1px solid var(--line);
+      background: #fffdf8;
+    }
+    .kicker {
+      margin: 0;
+      color: var(--accent);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    h1 { margin: 4px 0 8px; font-size: 32px; letter-spacing: -0.03em; }
+    .lede, .detail { margin: 0; max-width: 68ch; color: var(--muted); }
+    .layout {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      min-height: calc(100vh - 140px);
+    }
+    aside {
+      border-right: 1px solid var(--line);
+      background: #efeae1;
+    }
+    h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    button, textarea, input {
+      font: inherit;
+      color: inherit;
+    }
+    .starts, .runs { display: grid; gap: 8px; }
+    .starts { margin-bottom: 22px; }
+    .start, .run, .stage, .event, .action, .quiet {
+      border: 1px solid var(--line);
+      background: var(--card);
+      border-radius: 8px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .start, .run { padding: 10px 12px; }
+    .start strong, .run strong { display: block; }
+    .start span, .run span, .meta { color: var(--muted); font-size: 13px; }
+    .run.selected, .stage.selected { border-color: var(--ink); }
+    .banner {
+      display: flex;
+      gap: 16px;
+      align-items: end;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .goal { margin: 8px 0 0; font-size: 15px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .action, .quiet {
+      padding: 8px 12px;
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+    .quiet { background: transparent; color: var(--ink); }
+    .work {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+      gap: 20px;
+    }
+    .flow {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas:
+        "requirement requirement"
+        "design design"
+        "tasks tasks"
+        "implement docs"
+        "fix docs"
+        "lint docs"
+        "test docs"
+        "release release";
+      gap: 10px 16px;
+      margin-bottom: 16px;
+    }
+    .stage[data-key="requirement"] { grid-area: requirement; }
+    .stage[data-key="design"] { grid-area: design; }
+    .stage[data-key="tasks"] { grid-area: tasks; }
+    .stage[data-key="implement"] { grid-area: implement; }
+    .stage[data-key="fix"] { grid-area: fix; }
+    .stage[data-key="docs"] { grid-area: docs; }
+    .stage[data-key="lint"] { grid-area: lint; }
+    .stage[data-key="test"] { grid-area: test; }
+    .stage[data-key="release"] { grid-area: release; }
+    .stage {
+      padding: 12px;
+      min-height: 74px;
+    }
+    .stage strong { display: block; }
+    .stage .status { color: var(--muted); font-style: normal; font-size: 13px; }
+    .stage .mark {
+      float: right;
+      color: var(--here);
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .stage.pending { box-shadow: inset 4px 0 var(--pending); }
+    .stage.running { box-shadow: inset 4px 0 var(--running); }
+    .stage.succeeded { box-shadow: inset 4px 0 var(--succeeded); }
+    .stage.failed, .stage.stale { box-shadow: inset 4px 0 var(--failed); }
+    .stage.blocked { box-shadow: inset 4px 0 var(--blocked); }
+    .stage.skipped, .stage.stopped { box-shadow: inset 4px 0 var(--stopped); }
+    .stage.here { outline: 2px solid var(--here); }
+    .edge {
+      grid-column: 1 / -1;
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .panel, .log {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .panel h3, .log h3 { margin: 0 0 8px; font-size: 16px; }
+    pre {
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: #f6f3ed;
+      border-radius: 6px;
+      padding: 10px;
+      font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .event {
+      display: block;
+      width: 100%;
+      margin: 0 0 6px;
+      padding: 8px 10px;
+      border-radius: 6px;
+    }
+    .event small { display: block; color: var(--muted); }
+    .event.gate { opacity: 0.72; }
+    label { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); }
+    textarea, input[type="text"] {
+      width: 100%;
+      margin-top: 4px;
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: white;
+    }
+    .error { color: var(--failed); }
+    @media (max-width: 980px) {
+      .layout, .work { grid-template-columns: 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="kicker">Orchestrator <a href="/audit">Audit</a> <a href="/docs">Docs</a></p>
+    <h1 id="headline">No run yet.</h1>
+    <p class="lede">The engine walks a fixed path. Requirement, then design, then a task split. Each task goes to its own implement agent. If the merge fails a check, fix repairs it up to three times. Then release. It stops when it needs you.</p>
+    <p class="detail" id="detail"></p>
+  </header>
+  <div class="layout">
+    <aside>
+      <h2>Start</h2>
+      <div class="starts" id="starts"></div>
+      <h2>Runs</h2>
+      <p class="meta" id="reliability">Success rate</p>
+      <div class="runs" id="runs"></div>
+    </aside>
+    <main>
+      <div class="banner">
+        <p class="goal" id="goal"></p>
+        <div class="actions" id="actions"></div>
+      </div>
+      <div class="work">
+        <section>
+          <div class="flow" id="flow"></div>
+          <p class="meta">Tasks split the design. Each task is one agent. If lint or test fails, fix repairs the merge. It gets three tries, then the run stops.</p>
+          <section class="panel" id="panel"></section>
+        </section>
+        <section class="log">
+          <h3>What happened</h3>
+          <div id="log"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script>
+    const STAGES = [
+      ["requirement", "Requirement", "Turns the request into a spec. Open questions stop the run.", true],
+      ["design", "Design", "Writes the API and the decisions. Tasks and docs both wait here.", true],
+      ["tasks", "Tasks", "Splits the design into steps with depends_on. Independent steps form a wave. Agents still run one at a time.", true],
+      ["implement", "Implement", "One agent per task, in dependency order. Files are merged once. A later failure does not redo the split.", false],
+      ["fix", "Fix", "Copies the merge, then repairs it when a check fails. Three tries, then safe-stop.", false],
+      ["docs", "Docs", "Runs beside implement. Release waits for this and for test.", false],
+      ["lint", "Lint", "Checks the written files. A failure goes to fix, not back to the task split.", false],
+      ["test", "Test", "Runs the tests and starts the app. A failure goes to fix.", false],
+      ["release", "Release", "Does not run until you approve. Reject rolls the diff back.", true]
+    ];
+    const BLURB = Object.fromEntries(STAGES.map(([key, , blurb]) => [key, blurb]));
+    const TITLE = Object.fromEntries(STAGES.map(([key, title]) => [key, title]));
+    const STARTS = [
+      ["greenfield", "Greenfield", "Walks to release, then waits for you."],
+      ["brownfield", "Brownfield", "Same path. Design is an impact analysis."],
+      ["ambiguous", "Ambiguous", "Stops at requirement until you interpret it."]
+    ];
+
+    let runs = [];
+    let snap = null;
+    let selected = null;
+    let runId = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function flowHtml() {
+      return STAGES.map(([key, title]) => `
+        <button type="button" class="stage" data-key="${key}">
+          <span class="mark" hidden>Here</span>
+          <strong>${title}</strong>
+          <em class="status">not started</em>
+        </button>
+      `).join("");
+    }
+
+    async function api(path, options) {
+      const res = await fetch(path, options);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || res.statusText);
+      return body;
+    }
+
+    async function refreshList() {
+      const body = await api("/api/runs");
+      runs = body.runs || [];
+      const rate = body.reliability || {};
+      const percent = rate.finished ? Math.round(rate.success_rate * 100) + "%" : "none";
+      $("reliability").textContent = rate.finished
+        ? `Success rate ${percent} (${rate.succeeded}/${rate.finished} reached release)`
+        : "Success rate none";
+      drawRuns();
+    }
+
+    async function openRun(id) {
+      runId = id;
+      location.hash = "run=" + id;
+      snap = await api("/api/runs/" + id);
+      if (!selected || !snap.nodes.some((node) => node.node_key === selected)) {
+        selected = snap.explain.here;
+      }
+      draw();
+    }
+
+    function drawRuns() {
+      $("runs").innerHTML = runs.map((run) => `
+        <button type="button" class="run ${run.id === runId ? "selected" : ""}" data-id="${run.id}">
+          <strong>${run.id} ${run.scenario}</strong>
+          <span>${run.status} — ${run.headline}</span>
+        </button>
+      `).join("") || `<p class="meta">No runs yet.</p>`;
+      $("runs").querySelectorAll(".run").forEach((button) => {
+        button.onclick = () => openRun(Number(button.dataset.id));
+      });
+    }
+
+    function draw() {
+      drawRuns();
+      const explain = snap ? snap.explain : { headline: "No run yet.", detail: "Start a scenario. The boxes are the path every run takes.", here: null };
+      $("headline").textContent = explain.headline;
+      $("detail").textContent = deciding || explain.detail;
+      $("goal").textContent = snap ? snap.run.input.goal : "";
+      drawActions();
+      drawFlow();
+      drawPanel();
+      drawLog();
+    }
+
+    function drawActions() {
+      const box = $("actions");
+      if (!snap) {
+        box.innerHTML = "";
+        return;
+      }
+      if (deciding) {
+        box.innerHTML = `<p class="meta">${deciding}</p>`;
+        return;
+      }
+      const pending = snap.approvals.filter((item) => item.status === "pending");
+      const terminal = ["succeeded", "failed", "stopped", "rolled_back"].includes(snap.run.status);
+      let html = "";
+      if (pending.length) {
+        const purpose = pending[0].purpose;
+        const prompt = purpose === "resolve_ambiguity" ? "Reject non-http URLs" : "";
+        html += `
+          <form id="decide">
+            <input type="hidden" name="purpose" value="${purpose}">
+            <label>Your name <input name="by" type="text" value="you"></label>
+            <label>Interpretation or note <textarea name="comment" rows="2">${prompt}</textarea></label>
+            <div class="actions">
+              <button class="action" type="submit">Approve and continue</button>
+              <button class="quiet" type="button" id="reject">Reject</button>
+            </div>
+          </form>`;
+      } else if (!terminal) {
+        html += `<button class="action" type="button" id="resume">Resume</button>`;
+      }
+      if (!terminal) html += `<button class="quiet" type="button" id="stop">Safe-stop</button>`;
+      box.innerHTML = html;
+      const form = $("decide");
+      if (form) {
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          decide(false, new FormData(form));
+        };
+        $("reject").onclick = () => decide(true, new FormData(form));
+      }
+      if ($("resume")) $("resume").onclick = () => postAction("resume", {});
+      if ($("stop")) $("stop").onclick = () => postAction("stop", {});
+    }
+
+    async function decide(reject, data) {
+      deciding = reject ? "Rejecting…" : "Approving…";
+      $("detail").textContent = deciding;
+      const form = $("decide");
+      if (form) {
+        form.querySelectorAll("button").forEach((button) => {
+          button.disabled = true;
+        });
+        const button = reject ? $("reject") : form.querySelector("button.action");
+        if (button) button.textContent = deciding;
+      }
+      await postAction("approve", {
+        purpose: data.get("purpose"),
+        by: data.get("by"),
+        comment: data.get("comment"),
+        reject,
+        resume: !reject
+      });
+    }
+
+    let replanning = false;
+    let deciding = false;
+
+    async function postAction(action, payload) {
+      try {
+        snap = await api(`/api/runs/${runId}/${action}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        selected = snap.explain.here;
+        await refreshList();
+        const finishing = action === "approve" && payload.resume;
+        if (finishing) deciding = "Approved. Finishing release.";
+        draw();
+        const status = snap.run.status;
+        const wait = (action === "revise" && status === "running")
+          || (finishing && (status === "running" || status === "blocked"));
+        if (wait) await pollRun();
+        else deciding = false;
+      } catch (err) {
+        replanning = false;
+        deciding = false;
+        $("detail").textContent = err.message;
+        const panel = $("panel");
+        if (panel) {
+          const note = document.createElement("p");
+          note.className = "error";
+          note.textContent = err.message;
+          panel.prepend(note);
+        }
+      }
+    }
+
+    async function pollRun() {
+      const finishing = deciding;
+      replanning = !finishing;
+      draw();
+      try {
+        for (let i = 0; i < 120; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          snap = await api("/api/runs/" + runId);
+          const status = snap.run.status;
+          if (status !== "running" && !(finishing && status === "blocked")) break;
+          draw();
+        }
+      } finally {
+        replanning = false;
+        deciding = false;
+        await refreshList();
+        draw();
+      }
+    }
+
+    function node(key) {
+      return snap && snap.nodes.find((item) => item.node_key === key);
+    }
+
+    function drawFlow() {
+      $("flow").querySelectorAll(".stage").forEach((button) => {
+        const key = button.dataset.key;
+        const item = node(key);
+        const status = item ? item.status : "pending";
+        button.className = ["stage", status, snap && snap.explain.here === key ? "here" : "", selected === key ? "selected" : ""].filter(Boolean).join(" ");
+        button.querySelector(".status").textContent = item ? `${status} · attempt ${item.attempt}/${item.max_attempts}` : "not started";
+        button.querySelector(".mark").hidden = !snap || snap.explain.here !== key;
+        button.onclick = () => {
+          selected = key;
+          draw();
+        };
+      });
+    }
+
+    function drawPanel() {
+      const key = selected || (snap && snap.explain.here) || "requirement";
+      const item = node(key);
+      const gates = item ? item.gates.map((gate) => `${gate.phase} ${gate.gate_key} ${gate.verdict} — ${gate.reason}`).join("\n") : "No gate has run.";
+      const waiting = item && item.waiting_on.length ? item.waiting_on.map((dep) => `${dep.node_key} (${dep.status})`).join(", ") : "nothing";
+      const artifact = item && item.artifacts.length ? item.artifacts[item.artifacts.length - 1] : null;
+      const decision = item && item.decisions.length ? item.decisions[item.decisions.length - 1] : null;
+      $("panel").innerHTML = `
+        <h3>${TITLE[key]}</h3>
+        <p>${BLURB[key]}</p>
+        <p class="meta">Waiting on ${waiting}.</p>
+        <h3>Gates</h3>
+        <pre>${gates}</pre>
+        <h3>Latest decision</h3>
+        <p>${decision ? `${decision.summary} ${decision.rationale}` : "None yet."}</p>
+        <h3>Latest artifact</h3>
+        <pre>${artifact ? JSON.stringify(artifact.body, null, 2) : "None yet."}</pre>
+        ${reviseForm(key, artifact)}
+      `;
+      const form = $("revise");
+      if (form) {
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          const button = form.querySelector("button");
+          let body;
+          try {
+            body = JSON.parse(new FormData(form).get("body"));
+          } catch (err) {
+            $("detail").textContent = "Revision must be JSON.";
+            return;
+          }
+          button.disabled = true;
+          button.textContent = "Replanning…";
+          $("detail").textContent = "Replanning dependents. This page will update when that finishes.";
+          postAction("revise", { node: key, body, by: new FormData(form).get("by") });
+        };
+      }
+    }
+
+    function reviseForm(key, artifact) {
+      if (!artifact || !snap) return "";
+      if (replanning) return `<p class="meta">Replanning…</p>`;
+      const terminal = ["succeeded", "failed", "stopped", "rolled_back"].includes(snap.run.status) || snap.run.safe_stop;
+      if (terminal) return "";
+      const text = JSON.stringify(artifact.body, null, 2).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      return `
+        <form id="revise">
+          <h3>Revise and replan</h3>
+          <label>Your name <input name="by" type="text" value="you"></label>
+          <textarea name="body" rows="8">${text}</textarea>
+          <button class="action" type="submit">Revise and replan</button>
+        </form>`;
+    }
+
+    function eventLine(event) {
+      const p = event.payload || {};
+      const name = TITLE[event.node_key] || "Run";
+      const lines = {
+        run_started: `Run started (${p.scenario})`,
+        node_started: `${name} started, attempt ${event.attempt}`,
+        node_succeeded: p.workspace ? `${name} finished. Files in ${p.workspace}` : `${name} finished`,
+        node_failed: `${name} failed`,
+        retry: "Implement queued again after a test failure",
+        approval_requested: `Paused for ${p.purpose} approval`,
+        approval_decided: `${p.status === "approved" ? "Approved" : "Rejected"} ${p.purpose}`,
+        safe_stop: "Engine safe-stopped the run",
+        rollback: "Diff rolled back",
+        invalidated: `${name} marked stale because an upstream artifact changed`,
+        replanned: `${name} will rerun`,
+        gate_evaluated: `${p.phase} ${p.gate} ${p.verdict} — ${p.reason || ""}`,
+        artifact_written: event.actor === "human"
+          ? `${p.by || "A human"} revised ${name}`
+          : `${name} wrote an artifact`
+      };
+      return lines[event.event_type] || event.event_type;
+    }
+
+    function drawLog() {
+      const events = snap ? snap.events : [];
+      $("log").innerHTML = events.map((event) => `
+        <button type="button" class="event ${event.event_type === "gate_evaluated" ? "gate" : ""}" data-key="${event.node_key || ""}">
+          ${eventLine(event)}
+          <small>${event.actor} · ${event.occurred_at}</small>
+        </button>
+      `).join("") || `<p class="meta">Nothing has happened yet.</p>`;
+      $("log").querySelectorAll(".event").forEach((button) => {
+        button.onclick = () => {
+          if (button.dataset.key) selected = button.dataset.key;
+          draw();
+        };
+      });
+    }
+
+    function drawStarts() {
+      $("starts").innerHTML = STARTS.map(([name, title, blurb]) => `
+        <button type="button" class="start" data-scenario="${name}">
+          <strong>${title}</strong>
+          <span>${blurb}</span>
+        </button>
+      `).join("");
+      $("starts").querySelectorAll(".start").forEach((button) => {
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            snap = await api("/api/runs", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ scenario: button.dataset.scenario })
+            });
+            runId = snap.run.id;
+            selected = snap.explain.here;
+            location.hash = "run=" + runId;
+            await refreshList();
+            draw();
+          } catch (err) {
+            $("detail").textContent = err.message;
+          } finally {
+            button.disabled = false;
+          }
+        };
+      });
+    }
+
+    async function boot() {
+      $("flow").innerHTML = flowHtml();
+      drawStarts();
+      await refreshList();
+      const hash = location.hash.match(/run=(\d+)/);
+      if (hash) await openRun(Number(hash[1]));
+      else if (runs[0]) await openRun(runs[0].id);
+      else draw();
+    }
+
+    boot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "scenario": "brownfield",
+  "input": {
+    "goal": "Add link expiry and reject expired redirects.",
+    "base": "~/src/brownfield"
+  }
+}

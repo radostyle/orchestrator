@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orch"
+version = "0.1.0"
+description = "Agentic SDLC orchestrator"
+requires-python = ">=3.10"
+dependencies = [
+  "psycopg[binary]>=3.2",
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+]
+
+[project.scripts]
+orch = "orch.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["orch*"]
+
+[tool.setuptools.package-data]
+orch = ["*.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
